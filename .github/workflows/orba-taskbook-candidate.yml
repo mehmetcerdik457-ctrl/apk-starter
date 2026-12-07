@@ -1,0 +1,53 @@
+name: ORBA TaskBook candidate
+on:
+  push:
+    branches: [candidate/orba-taskbook-20261207]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test task model
+        run: |
+          mkdir -p /tmp/taskbook
+          javac -d /tmp/taskbook app/src/main/java/com/orbastudios/taskbook/TaskBook.java tests/TaskBookTest.java
+          java -cp /tmp/taskbook com.orbastudios.taskbook.TaskBookTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Build debug APK and unsigned release bundle
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          gradle --no-daemon :app:assembleDebug :app:bundleRelease :app:lintDebug
+          mkdir -p evidence
+          cp app/build/outputs/apk/debug/app-debug.apk evidence/
+          cp app/build/outputs/bundle/release/app-release.aab evidence/
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs evidence/app-debug.apk > evidence/debug-signature.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging evidence/app-debug.apk > evidence/apk-badging.txt
+          grep -F "package: name='com.orbastudios.taskbook'" evidence/apk-badging.txt
+          grep -F "targetSdkVersion:'36'" evidence/apk-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions evidence/app-debug.apk > evidence/permissions.txt
+          if grep -F "android.permission.INTERNET" evidence/permissions.txt; then exit 1; fi
+          git rev-parse HEAD > evidence/source-sha.txt
+          (cd evidence && sha256sum app-debug.apk app-release.aab > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orba-taskbook-TEST-ONLY
+          path: evidence/
+          if-no-files-found: error
