@@ -118,3 +118,96 @@ jobs:
           name: taskbook-sdk-only-TEST-ONLY
           path: evidence/
           if-no-files-found: error
+
+  device-smoke:
+    name: TaskBook device smoke API ${{ matrix.sdk }}
+    needs: sdk-only
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [30, 36]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: taskbook-sdk-only-TEST-ONLY
+          path: evidence
+      - name: Prepare isolated smoke script
+        shell: bash
+        run: |
+          cat > /tmp/taskbook-smoke.py <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = Path('evidence')
+          pkg = 'com.orbastudios.taskbook'
+          def adb(*args):
+              return subprocess.check_output(['adb','-e',*args],timeout=45)
+          def tree():
+              adb('shell','uiautomator','dump','/sdcard/window.xml')
+              return ET.fromstring(adb('shell','cat','/sdcard/window.xml'))
+          def locate(pred):
+              for _ in range(10):
+                  for node in tree().iter('node'):
+                      if pred(node): return node
+                  time.sleep(1)
+              raise AssertionError('Expected UI element not found')
+          def by_text(label):
+              return locate(lambda n:n.get('text')==label)
+          def tap(node):
+              x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds','')))
+              adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+          def shot(name):
+              (root/name).write_bytes(adb('exec-out','screencap','-p'))
+          def launch():
+              adb('shell','am','start','-W','-n',pkg+'/.MainActivity')
+              by_text('ORBA Görev Defteri')
+          subprocess.run(['sha256sum','-c','SHA256SUMS'],cwd=root,check=True)
+          adb('install',str(root/'taskbook-TEST-ONLY.apk'))
+          launch()
+          tap(locate(lambda n:n.get('class')=='android.widget.EditText'))
+          adb('shell','input','text','ORBA-Test-123')
+          adb('shell','input','keyevent','4')
+          tap(by_text('Görev ekle'))
+          task=by_text('ORBA-Test-123')
+          assert task.get('checked')=='false'
+          shot('01-open-task.png')
+          tap(task)
+          assert by_text('ORBA-Test-123').get('checked')=='true'
+          adb('shell','am','force-stop',pkg)
+          launch()
+          assert by_text('ORBA-Test-123').get('checked')=='true'
+          shot('02-restored-completed.png')
+          tap(by_text('Sil'))
+          by_text('Görev silinsin mi?')
+          tap(locate(lambda n:n.get('text')=='Sil' and n.get('resource-id','').endswith('button1')))
+          by_text('0 açık • 0 tamamlandı')
+          adb('shell','am','force-stop',pkg)
+          launch()
+          by_text('0 açık • 0 tamamlandı')
+          shot('03-empty-after-delete.png')
+          (root/'device-smoke.txt').write_text('PASS: add, complete, persist after process restart, confirm delete, persist deletion\n',encoding='utf-8')
+          PY
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.sdk }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          emulator-boot-timeout: 240
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 /tmp/taskbook-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: taskbook-device-evidence-api${{ matrix.sdk }}
+          path: |
+            evidence/*.png
+            evidence/device-smoke.txt
+          if-no-files-found: warn
