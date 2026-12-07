@@ -87,12 +87,17 @@ jobs:
           m.set('{'+ns+'}versionCode','1')
           m.set('{'+ns+'}versionName','1.0.0')
           E.SubElement(m,'uses-sdk',{'{'+ns+'}minSdkVersion':'26','{'+ns+'}targetSdkVersion':'36'})
+          m.find('application').set('{'+ns+'}icon','@drawable/taskbook_icon')
+          res=Path('out/res/drawable')
+          res.mkdir(parents=True,exist_ok=True)
+          (res/'taskbook_icon.xml').write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48"><path android:fillColor="#174C50" android:pathData="M4,4H44V44H4Z"/><path android:fillColor="#FFFFFF" android:pathData="M12,10H36V38H12Z"/><path android:fillColor="#174C50" android:pathData="M16,17L19,20L24,14L26,16L19,24L14,19ZM17,28H31V31H17Z"/></vector>',encoding='utf-8')
           root.write('out/AndroidManifest.xml',encoding='utf-8',xml_declaration=True)
           PY
           javac -source 8 -target 8 -classpath "$JAR" -d out/classes $(find app/src/main/java -name '*.java')
           jar cf out/classes.jar -C out/classes .
           "$BT/d8" --min-api 26 --lib "$JAR" --output out/dex out/classes.jar
-          "$BT/aapt2" link -I "$JAR" --manifest out/AndroidManifest.xml -o out/base.apk
+          "$BT/aapt2" compile --dir out/res -o out/resources.zip
+          "$BT/aapt2" link -I "$JAR" --manifest out/AndroidManifest.xml -o out/base.apk out/resources.zip
           (cd out/dex && zip -q ../base.apk classes.dex)
           "$BT/zipalign" -f 4 out/base.apk out/aligned.apk
           keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/taskbook-test.jks" -storepass android -keypass android -alias test-only -dname 'CN=ORBA isolated CI test only' -keyalg RSA -keysize 2048 -validity 30
@@ -102,6 +107,8 @@ jobs:
           "$BT/aapt" dump badging evidence/taskbook-TEST-ONLY.apk > evidence/badging.txt
           grep -F "package: name='com.orbastudios.taskbook'" evidence/badging.txt
           grep -F "targetSdkVersion:'36'" evidence/badging.txt
+          grep -F "application-label:'ORBA Görev Defteri'" evidence/badging.txt
+          grep -F "application-icon-" evidence/badging.txt
           "$BT/aapt" dump permissions evidence/taskbook-TEST-ONLY.apk > evidence/permissions.txt
           if grep -F 'uses-permission:' evidence/permissions.txt; then exit 1; fi
           git rev-parse HEAD > evidence/source-sha.txt
