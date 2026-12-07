@@ -51,3 +51,63 @@ jobs:
           name: orba-taskbook-TEST-ONLY
           path: evidence/
           if-no-files-found: error
+
+  sdk-only:
+    name: Android SDK only APK (test signer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Build without Gradle or Maven
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p out/classes out/dex evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as E
+          ns='http://schemas.android.com/apk/res/android'
+          E.register_namespace('android',ns)
+          root=E.parse('app/src/main/AndroidManifest.xml')
+          m=root.getroot()
+          m.set('package','com.orbastudios.taskbook')
+          m.set('{'+ns+'}versionCode','1')
+          m.set('{'+ns+'}versionName','1.0.0')
+          E.SubElement(m,'uses-sdk',{'{'+ns+'}minSdkVersion':'26','{'+ns+'}targetSdkVersion':'36'})
+          root.write('out/AndroidManifest.xml',encoding='utf-8',xml_declaration=True)
+          PY
+          javac -source 8 -target 8 -classpath "$JAR" -d out/classes $(find app/src/main/java -name '*.java')
+          jar cf out/classes.jar -C out/classes .
+          "$BT/d8" --min-api 26 --lib "$JAR" --output out/dex out/classes.jar
+          "$BT/aapt2" link -I "$JAR" --manifest out/AndroidManifest.xml -o out/base.apk
+          (cd out/dex && zip -q ../base.apk classes.dex)
+          "$BT/zipalign" -f 4 out/base.apk out/aligned.apk
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/taskbook-test.jks" -storepass android -keypass android -alias test-only -dname 'CN=ORBA isolated CI test only' -keyalg RSA -keysize 2048 -validity 30
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/taskbook-test.jks" --ks-pass pass:android --key-pass pass:android --out evidence/taskbook-TEST-ONLY.apk out/aligned.apk
+          rm -f "$RUNNER_TEMP/taskbook-test.jks"
+          "$BT/apksigner" verify --verbose --print-certs evidence/taskbook-TEST-ONLY.apk > evidence/signature.txt
+          "$BT/aapt" dump badging evidence/taskbook-TEST-ONLY.apk > evidence/badging.txt
+          grep -F "package: name='com.orbastudios.taskbook'" evidence/badging.txt
+          grep -F "targetSdkVersion:'36'" evidence/badging.txt
+          "$BT/aapt" dump permissions evidence/taskbook-TEST-ONLY.apk > evidence/permissions.txt
+          if grep -F 'uses-permission:' evidence/permissions.txt; then exit 1; fi
+          git rev-parse HEAD > evidence/source-sha.txt
+          (cd evidence && sha256sum taskbook-TEST-ONLY.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taskbook-sdk-only-TEST-ONLY
+          path: evidence/
+          if-no-files-found: error
