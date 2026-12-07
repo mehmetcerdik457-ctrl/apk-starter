@@ -146,14 +146,19 @@ jobs:
           def tree():
               adb('shell','uiautomator','dump','/sdcard/window.xml')
               return ET.fromstring(adb('shell','cat','/sdcard/window.xml'))
-          def locate(pred):
+          def locate(pred, description='UI element'):
               for _ in range(10):
                   for node in tree().iter('node'):
                       if pred(node): return node
                   time.sleep(1)
-              raise AssertionError('Expected UI element not found')
+              shot('failure-screen.png')
+              (root/'failure-window.xml').write_bytes(adb('shell','cat','/sdcard/window.xml'))
+              raise AssertionError(f'Expected {description} not found')
           def by_text(label):
-              return locate(lambda n:n.get('text')==label)
+              return locate(lambda n:n.get('text')==label, repr(label))
+          def button_text(label):
+              normalize = lambda value: value.casefold().replace('\u0307','')
+              return locate(lambda n:n.get('class')=='android.widget.Button' and normalize(n.get('text',''))==normalize(label), f'button {label!r}')
           def tap(node):
               x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds','')))
               adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
@@ -168,7 +173,7 @@ jobs:
           tap(locate(lambda n:n.get('class')=='android.widget.EditText'))
           adb('shell','input','text','ORBA-Test-123')
           adb('shell','input','keyevent','4')
-          tap(by_text('Görev ekle'))
+          tap(button_text('Görev ekle'))
           task=by_text('ORBA-Test-123')
           assert task.get('checked')=='false'
           shot('01-open-task.png')
@@ -178,9 +183,9 @@ jobs:
           launch()
           assert by_text('ORBA-Test-123').get('checked')=='true'
           shot('02-restored-completed.png')
-          tap(by_text('Sil'))
+          tap(button_text('Sil'))
           by_text('Görev silinsin mi?')
-          tap(locate(lambda n:n.get('text')=='Sil' and n.get('resource-id','').endswith('button1')))
+          tap(locate(lambda n:n.get('resource-id','').endswith('button1') and n.get('text','').casefold().replace('\u0307','')=='sil'))
           by_text('0 açık • 0 tamamlandı')
           adb('shell','am','force-stop',pkg)
           launch()
@@ -210,4 +215,5 @@ jobs:
           path: |
             evidence/*.png
             evidence/device-smoke.txt
+            evidence/failure-window.xml
           if-no-files-found: warn
