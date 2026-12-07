@@ -1,0 +1,3 @@
+# ORBA Görev Defteri (fallback candidate)
+Independent offline task list: add, complete and delete tasks; persistence in app-private storage. No Internet permission, analytics, billing, external account or cloud backup. Storage is not application-layer encrypted; do not market as an encrypted vault. Package com.orbastudios.taskbook is provisional until Play ownership/availability is verified. No production signing, upload or publication authorized by this branch.
+Local core test: javac -d /tmp/taskbook app/src/main/java/com/orbastudios/taskbook/TaskBook.java tests/TaskBookTest.java && java -cp /tmp/taskbook com.orbastudios.taskbook.TaskBookTest
