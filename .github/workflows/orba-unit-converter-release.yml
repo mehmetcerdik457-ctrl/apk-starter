@@ -1,0 +1,90 @@
+name: ORBA Unit Converter CI and signed AAB
+on:
+  workflow_dispatch:
+  push:
+    branches: ['fix/orba-unitconverter-v102']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: unitconverter
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: gradle testDebugUnitTest lintDebug lintRelease assembleDebug bundleRelease --no-daemon
+      - name: Verify APK alignment
+        run: '"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orba-unit-converter-1.0.2-UNSIGNED
+          path: unitconverter/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orba-unit-converter-test-evidence
+          path: |
+            unitconverter/app/build/test-results/
+            unitconverter/app/build/reports/
+  sign:
+    if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && (github.event_name == 'workflow_dispatch' || vars.ORBA_SIGN_CANDIDATE == 'true')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: orba-unit-converter-1.0.2-UNSIGNED
+          path: output
+      - name: Verify configured certificate and sign
+        env:
+          ORBA_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ORBA_UPLOAD_KEYSTORE_BASE64 }}
+          ORBA_UPLOAD_KEY_ALIAS: ${{ secrets.ORBA_UPLOAD_KEY_ALIAS }}
+          ORBA_UPLOAD_KEY_PASSWORD: ${{ secrets.ORBA_UPLOAD_KEY_PASSWORD }}
+          ORBA_UPLOAD_STORE_PASSWORD: ${{ secrets.ORBA_UPLOAD_STORE_PASSWORD }}
+          ORBA_EXPECTED_UPLOAD_CERT_SHA256: ${{ vars.ORBA_EXPECTED_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${ORBA_UPLOAD_KEYSTORE_BASE64:?Missing upload keystore}"
+          : "${ORBA_UPLOAD_KEY_ALIAS:?Missing key alias}"
+          : "${ORBA_UPLOAD_KEY_PASSWORD:?Missing key password}"
+          : "${ORBA_UPLOAD_STORE_PASSWORD:?Missing store password}"
+          expected=$(printf '%s' "$ORBA_EXPECTED_UPLOAD_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          keystore=$(mktemp "$RUNNER_TEMP/orba-key.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ORBA_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          jarsigner -keystore "$keystore" -storepass:env ORBA_UPLOAD_STORE_PASSWORD -keypass:env ORBA_UPLOAD_KEY_PASSWORD -digestalg SHA-256 output/app-release.aab "$ORBA_UPLOAD_KEY_ALIAS"
+          actual=$(java unitconverter/scripts/VerifyAabSigner.java output/app-release.aab)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual" > output/upload-cert.sha256
+          (cd output && sha256sum app-release.aab > app-release.aab.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orba-unit-converter-1.0.2-SIGNED-aab
+          path: output/
+          if-no-files-found: error
