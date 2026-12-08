@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
       run:
@@ -23,6 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - run: gradle testDebugUnitTest lintDebug lintRelease assembleDebug bundleRelease --no-daemon
       - name: Verify APK alignment
@@ -42,7 +43,7 @@ jobs:
   sign:
     if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && (github.event_name == 'workflow_dispatch' || vars.ORBA_SIGN_CANDIDATE == 'true')
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
