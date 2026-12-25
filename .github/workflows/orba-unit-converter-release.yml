@@ -30,6 +30,14 @@ jobs:
       - run: gradle testDebugUnitTest lintDebug lintRelease assembleDebug bundleRelease --no-daemon
       - name: Verify APK alignment
         run: '"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk'
+      - name: Verify debug signature and checksum
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk"
+          stat -c '%s bytes' "$apk"
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: orba-unit-converter-1.0.2-UNSIGNED
@@ -48,7 +56,7 @@ jobs:
             unitconverter/app/build/test-results/
             unitconverter/app/build/reports/
   sign:
-    if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && (github.event_name == 'workflow_dispatch' || vars.ORBA_SIGN_CANDIDATE == 'true')
+    if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && vars.ORBA_SIGN_CANDIDATE == 'true' && github.event_name == 'workflow_dispatch'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
