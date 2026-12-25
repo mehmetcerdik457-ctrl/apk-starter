@@ -21,7 +21,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        debug { isMinifyEnabled = false }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            isMinifyEnabled = false
+            isDebuggable = true
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        }
     }
     packaging { jniLibs { useLegacyPackaging = false } }
     compileOptions {
