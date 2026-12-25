@@ -48,7 +48,7 @@ jobs:
             unitconverter/app/build/test-results/
             unitconverter/app/build/reports/
   sign:
-    if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && (github.event_name == 'workflow_dispatch' || vars.ORBA_SIGN_CANDIDATE == 'true' || (github.event_name == 'push' && github.event.head_commit.message == 'ORBA one-time signing verification'))
+    if: github.ref == 'refs/heads/fix/orba-unitconverter-v102' && (github.event_name == 'workflow_dispatch' || vars.ORBA_SIGN_CANDIDATE == 'true')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
