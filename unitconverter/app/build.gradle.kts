@@ -10,7 +10,7 @@ android {
         applicationId = "com.orbastudios.unitconverter"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
+        versionCode = 4
         versionName = "1.0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -22,8 +22,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+
             isMinifyEnabled = false
             isDebuggable = true
             ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
